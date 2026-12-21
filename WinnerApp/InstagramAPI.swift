@@ -18,7 +18,8 @@ struct InstagramAPI: Sendable {
     }
 
     enum Failure: Error, Equatable {
-        case tokenExpired
+        /// The token is expired, incomplete or of the wrong kind. Carries Instagram's answer.
+        case tokenRejected(String)
         case api(String)
         case unexpectedResponse
     }
@@ -76,6 +77,11 @@ struct InstagramAPI: Sendable {
         return response.accessToken
     }
 
+    /// Removes the spaces and line breaks that copying a token can add.
+    static func cleanToken(_ text: String) -> String {
+        text.filter { !$0.isWhitespace }
+    }
+
     private struct Page<Item: Decodable>: Decodable {
         struct Paging: Decodable { let next: URL? }
         let data: [Item]
@@ -97,6 +103,9 @@ struct InstagramAPI: Sendable {
         components.path = versioned ? "/\(Self.version)/\(path)" : "/\(path)"
         components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
             + [URLQueryItem(name: "access_token", value: token)]
+        // URLComponents leaves "+" as it is, and servers read that as a space.
+        components.percentEncodedQuery = components.percentEncodedQuery?
+            .replacingOccurrences(of: "+", with: "%2B")
         return components.url!
     }
 
@@ -105,8 +114,10 @@ struct InstagramAPI: Sendable {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         if let failure = try? decoder.decode(ErrorResponse.self, from: data) {
-            // 190 is Meta's code for an expired or invalid token.
-            throw failure.error.code == 190 ? Failure.tokenExpired : .api(failure.error.message)
+            // The answer is shown on screen, so make sure it never repeats the token.
+            let message = failure.error.message.replacingOccurrences(of: token, with: "•••")
+            // Meta uses 190 for every token problem, not only for expired ones.
+            throw failure.error.code == 190 ? Failure.tokenRejected(message) : .api(message)
         }
         do {
             return try decoder.decode(Response.self, from: data)

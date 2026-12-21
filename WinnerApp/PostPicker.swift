@@ -47,7 +47,7 @@ struct PostPicker: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Button("Σύνδεση") { connect() }
-                .disabled(typedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(InstagramAPI.cleanToken(typedToken).isEmpty)
         } footer: {
             Text("Το token βγαίνει από το Meta App Dashboard και μένει μόνο στο Keychain αυτού του iPhone.")
         }
@@ -75,7 +75,11 @@ struct PostPicker: View {
     }
 
     private func connect() {
-        let newToken = typedToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newToken = InstagramAPI.cleanToken(typedToken)
+        guard !newToken.hasPrefix("EAA") else {
+            message = "Αυτό είναι token του Facebook. Χρειάζεται αυτό που βγαίνει στο «API setup with Instagram login»."
+            return
+        }
         guard TokenStore.save(newToken) else {
             message = "Το token δεν αποθηκεύτηκε. Δοκίμασε ξανά."
             return
@@ -137,9 +141,9 @@ struct PostPicker: View {
             try await work()
         } catch is CancellationError {
             // The sheet was closed.
-        } catch InstagramAPI.Failure.tokenExpired {
+        } catch InstagramAPI.Failure.tokenRejected(let text) {
             disconnect()
-            message = "Το token έληξε ή δεν ισχύει. Βάλε καινούριο."
+            message = "Το Instagram δεν δέχτηκε το token. Απάντησε: \(text)"
         } catch InstagramAPI.Failure.api(let text) {
             message = "Απάντηση του Instagram: \(text)"
         } catch InstagramAPI.Failure.unexpectedResponse {
