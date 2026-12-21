@@ -2,29 +2,47 @@ import Foundation
 
 /// The result of one giveaway draw.
 struct Draw: Codable, Equatable {
-    private(set) var winners: [String]
-    /// Backup winners, in the order they step in.
-    private(set) var backups: [String]
-    /// Winners who did not qualify and were replaced.
-    private(set) var disqualified: [String] = []
-
-    /// Draws winners and backups at random, with no person drawn twice.
-    /// Returns nil when there are not enough entrants.
-    init?(entrants: [String], winnerCount: Int, backupCount: Int) {
-        guard winnerCount > 0, backupCount >= 0,
-              entrants.count >= winnerCount + backupCount else { return nil }
-        // shuffled() uses the system's secure random generator.
-        let drawn = entrants.shuffled().prefix(winnerCount + backupCount)
-        winners = Array(drawn.prefix(winnerCount))
-        backups = Array(drawn.dropFirst(winnerCount))
+    /// One prize: its winner and the backups who can take that winner's place.
+    struct Place: Codable, Equatable {
+        fileprivate(set) var winner: String
+        /// In the order they step in.
+        fileprivate(set) var backups: [String]
+        /// People who won this place but did not qualify.
+        fileprivate(set) var disqualified: [String] = []
     }
 
-    /// Replaces a winner who does not qualify with the next backup.
-    /// Does nothing when no backup is left.
+    static let backupsPerWinner = 2
+
+    private(set) var places: [Place]
+
+    /// How many entrants a draw needs.
+    static func entrantsNeeded(winnerCount: Int) -> Int {
+        winnerCount * (1 + backupsPerWinner)
+    }
+
+    /// Draws each winner and their backups at random, with no person drawn twice.
+    /// Returns nil when there are not enough entrants.
+    init?(entrants: [String], winnerCount: Int) {
+        let needed = Self.entrantsNeeded(winnerCount: winnerCount)
+        guard winnerCount > 0, entrants.count >= needed else { return nil }
+        // shuffled() uses the system's secure random generator.
+        let drawn = Array(entrants.shuffled().prefix(needed))
+        // Winners come first, then every winner's first backup, then the second.
+        places = (0..<winnerCount).map { index in
+            Place(
+                winner: drawn[index],
+                backups: (1...Self.backupsPerWinner).map { drawn[index + $0 * winnerCount] }
+            )
+        }
+    }
+
+    /// Replaces a winner who does not qualify with that winner's next backup.
+    /// Does nothing when the winner has no backup left.
     mutating func disqualify(_ winner: String) {
-        guard let index = winners.firstIndex(of: winner), !backups.isEmpty else { return }
-        winners[index] = backups.removeFirst()
-        disqualified.append(winner)
+        guard let index = places.firstIndex(where: { $0.winner == winner }),
+              !places[index].backups.isEmpty else { return }
+        places[index].disqualified.append(winner)
+        places[index].winner = places[index].backups.removeFirst()
     }
 
     /// Reads usernames separated by spaces, commas or new lines.

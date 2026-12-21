@@ -3,7 +3,6 @@ import SwiftUI
 struct ContentView: View {
     @AppStorage("entrantsText") private var entrantsText = ""
     @AppStorage("winnerCount") private var winnerCount = 3
-    @AppStorage("backupCount") private var backupCount = 3
     /// Saved so that closing the app does not lose the winners.
     @AppStorage("draw") private var savedDraw = Data()
 
@@ -17,7 +16,7 @@ struct ContentView: View {
 
     var body: some View {
         let entrants = Draw.entrants(from: entrantsText)
-        let needed = winnerCount + backupCount
+        let needed = Draw.entrantsNeeded(winnerCount: winnerCount)
 
         NavigationStack {
             Form {
@@ -36,7 +35,6 @@ struct ContentView: View {
 
                 Section {
                     Stepper("Νικητές: \(winnerCount)", value: $winnerCount, in: 1...50)
-                    Stepper("Αναπληρωτές: \(backupCount)", value: $backupCount, in: 0...50)
                     Button("Κλήρωση") {
                         isEditing = false
                         if draw == nil {
@@ -48,7 +46,9 @@ struct ContentView: View {
                     .disabled(entrants.count < needed)
                 } footer: {
                     if entrants.count < needed {
-                        Text("Χρειάζονται τουλάχιστον \(needed) συμμετοχές.")
+                        Text("Χρειάζονται τουλάχιστον \(needed) συμμετοχές: κάθε νικητής έχει \(Draw.backupsPerWinner) αναπληρωτές.")
+                    } else {
+                        Text("Κάθε νικητής έχει \(Draw.backupsPerWinner) αναπληρωτές.")
                     }
                 }
 
@@ -80,44 +80,48 @@ struct ContentView: View {
                 Button("Αντικατάσταση", role: .destructive) { replace(winner) }
                 Button("Άκυρο", role: .cancel) {}
             } message: { winner in
-                Text("Ο επόμενος αναπληρωτής θα πάρει τη θέση του @\(winner).")
+                Text("Ο επόμενος αναπληρωτής του @\(winner) θα πάρει τη θέση του.")
             }
         }
     }
 
-    @ViewBuilder
     private func results(_ draw: Draw) -> some View {
-        Section("Νικητές") {
-            ForEach(draw.winners, id: \.self) { winner in
+        ForEach(Array(draw.places.enumerated()), id: \.offset) { index, place in
+            Section("Νικητής \(index + 1)") {
                 HStack {
-                    Label("@\(winner)", systemImage: "trophy")
+                    Image(systemName: "trophy")
+                    profileLink(place.winner)
                     Spacer()
-                    Button("Αντικατάσταση") { winnerToReplace = winner }
+                    Button("Αντικατάσταση") { winnerToReplace = place.winner }
                         .buttonStyle(.borderless)
-                        .disabled(draw.backups.isEmpty)
+                        .disabled(place.backups.isEmpty)
                 }
-            }
-        }
-        if !draw.backups.isEmpty {
-            Section("Αναπληρωτές με σειρά") {
-                ForEach(Array(draw.backups.enumerated()), id: \.element) { index, backup in
-                    Text("\(index + 1). @\(backup)")
+                ForEach(Array(place.backups.enumerated()), id: \.element) { index, backup in
+                    LabeledContent("Αναπληρωτής \(index + 1)") { profileLink(backup) }
                 }
-            }
-        }
-        if !draw.disqualified.isEmpty {
-            Section("Εκτός κλήρωσης") {
-                ForEach(draw.disqualified, id: \.self) { name in
+                ForEach(place.disqualified, id: \.self) { name in
                     Text("@\(name)")
                         .strikethrough()
                         .foregroundStyle(.secondary)
+                        .accessibilityLabel("Εκτός: @\(name)")
                 }
             }
+        }
+    }
+
+    /// Opens the person's Instagram profile, for checking them by hand.
+    @ViewBuilder
+    private func profileLink(_ username: String) -> some View {
+        if let url = URL(string: "https://www.instagram.com/\(username)/") {
+            Link("@\(username)", destination: url)
+                .buttonStyle(.borderless)
+        } else {
+            Text("@\(username)")
         }
     }
 
     private func runDraw(_ entrants: [String]) {
-        save(Draw(entrants: entrants, winnerCount: winnerCount, backupCount: backupCount))
+        save(Draw(entrants: entrants, winnerCount: winnerCount))
     }
 
     private func replace(_ winner: String) {
