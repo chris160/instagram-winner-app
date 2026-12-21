@@ -6,6 +6,9 @@ struct ContentView: View {
     /// Saved so that closing the app does not lose the winners.
     @AppStorage("draw") private var savedDraw = Data()
 
+    @State private var isTestMode = false
+    /// What was typed for each place in test mode, counted from 0.
+    @State private var presetTexts: [Int: String] = [:]
     @State private var isConfirmingRedraw = false
     @State private var winnerToReplace: String?
     @FocusState private var isEditing: Bool
@@ -14,9 +17,17 @@ struct ContentView: View {
         try? JSONDecoder().decode(Draw.self, from: savedDraw)
     }
 
+    /// The places set by hand in test mode. Empty fields stay random.
+    private var presets: [Int: String] {
+        presetTexts
+            .filter { $0.key < winnerCount }
+            .compactMapValues { Draw.entrants(from: $0).first }
+    }
+
     var body: some View {
         let entrants = Draw.entrants(from: entrantsText)
         let needed = Draw.entrantsNeeded(winnerCount: winnerCount)
+        let presetsAreValid = !isTestMode || arePresetsValid(in: entrants)
 
         NavigationStack {
             Form {
@@ -35,7 +46,19 @@ struct ContentView: View {
 
                 Section {
                     Stepper("Νικητές: \(winnerCount)", value: $winnerCount, in: 1...50)
-                    Button("Κλήρωση") {
+                    Toggle("Λειτουργία δοκιμής", isOn: $isTestMode)
+                    if isTestMode {
+                        ForEach(0..<winnerCount, id: \.self) { index in
+                            LabeledContent("Θέση \(index + 1)") {
+                                TextField("Τυχαία", text: presetBinding(index))
+                                    .multilineTextAlignment(.trailing)
+                                    .focused($isEditing)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                            }
+                        }
+                    }
+                    Button(isTestMode ? "Δοκιμαστική κλήρωση" : "Κλήρωση") {
                         isEditing = false
                         if draw == nil {
                             runDraw(entrants)
@@ -43,10 +66,14 @@ struct ContentView: View {
                             isConfirmingRedraw = true
                         }
                     }
-                    .disabled(entrants.count < needed)
+                    .disabled(entrants.count < needed || !presetsAreValid)
                 } footer: {
                     if entrants.count < needed {
                         Text("Χρειάζονται τουλάχιστον \(needed) συμμετοχές: κάθε νικητής έχει \(Draw.backupsPerWinner) αναπληρωτές.")
+                    } else if !presetsAreValid {
+                        Text("Κάθε username που ορίζεις πρέπει να είναι στις συμμετοχές και σε μία μόνο θέση.")
+                    } else if isTestMode {
+                        Text("Όσες θέσεις αφήσεις κενές βγαίνουν τυχαία. Τα αποτελέσματα γράφουν πάντα «ΔΟΚΙΜΗ».")
                     } else {
                         Text("Κάθε νικητής έχει \(Draw.backupsPerWinner) αναπληρωτές.")
                     }
@@ -87,9 +114,15 @@ struct ContentView: View {
 
     private func results(_ draw: Draw) -> some View {
         ForEach(Array(draw.places.enumerated()), id: \.offset) { index, place in
-            Section("Νικητής \(index + 1)") {
+            Section(draw.isTest ? "ΔΟΚΙΜΗ: Νικητής \(index + 1)" : "Νικητής \(index + 1)") {
                 HStack {
-                    Image(systemName: "trophy")
+                    if draw.isTest {
+                        Text("ΔΟΚΙΜΗ")
+                            .font(.caption.bold())
+                            .foregroundStyle(.red)
+                    } else {
+                        Image(systemName: "trophy")
+                    }
                     profileLink(place.winner)
                     Spacer()
                     Button("Αντικατάσταση") { winnerToReplace = place.winner }
@@ -121,7 +154,23 @@ struct ContentView: View {
     }
 
     private func runDraw(_ entrants: [String]) {
-        save(Draw(entrants: entrants, winnerCount: winnerCount))
+        if isTestMode {
+            save(Draw.test(entrants: entrants, winnerCount: winnerCount, presets: presets))
+        } else {
+            save(Draw(entrants: entrants, winnerCount: winnerCount))
+        }
+    }
+
+    private func arePresetsValid(in entrants: [String]) -> Bool {
+        let names = Set(presets.values)
+        return names.count == presets.count && names.isSubset(of: entrants)
+    }
+
+    private func presetBinding(_ index: Int) -> Binding<String> {
+        Binding(
+            get: { presetTexts[index, default: ""] },
+            set: { presetTexts[index] = $0 }
+        )
     }
 
     private func replace(_ winner: String) {

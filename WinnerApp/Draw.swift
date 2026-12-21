@@ -14,6 +14,9 @@ struct Draw: Codable, Equatable {
     static let backupsPerWinner = 2
 
     private(set) var places: [Place]
+    /// True when the draw was made in test mode, where winners can be set by hand.
+    /// The results must always show this.
+    let isTest: Bool
 
     /// How many entrants a draw needs.
     static func entrantsNeeded(winnerCount: Int) -> Int {
@@ -23,10 +26,29 @@ struct Draw: Codable, Equatable {
     /// Draws each winner and their backups at random, with no person drawn twice.
     /// Returns nil when there are not enough entrants.
     init?(entrants: [String], winnerCount: Int) {
+        self.init(entrants: entrants, winnerCount: winnerCount, presets: [:], isTest: false)
+    }
+
+    /// Makes a test draw. `presets` maps a place, counted from 0, to its winner,
+    /// and everyone else is drawn at random.
+    /// Returns nil when a preset is not an entrant or is used twice.
+    static func test(entrants: [String], winnerCount: Int, presets: [Int: String]) -> Draw? {
+        Draw(entrants: entrants, winnerCount: winnerCount, presets: presets, isTest: true)
+    }
+
+    private init?(entrants: [String], winnerCount: Int, presets: [Int: String], isTest: Bool) {
         let needed = Self.entrantsNeeded(winnerCount: winnerCount)
         guard winnerCount > 0, entrants.count >= needed else { return nil }
+        let presetNames = Set(presets.values)
+        guard presetNames.count == presets.count,
+              presetNames.isSubset(of: entrants),
+              presets.keys.allSatisfy({ (0..<winnerCount).contains($0) }) else { return nil }
+
         // shuffled() uses the system's secure random generator.
-        let drawn = Array(entrants.shuffled().prefix(needed))
+        var pool = entrants.filter { !presetNames.contains($0) }.shuffled()[...]
+        let winners = (0..<winnerCount).map { presets[$0] ?? pool.removeFirst() }
+        let drawn = winners + pool.prefix(needed - winnerCount)
+        self.isTest = isTest
         // Winners come first, then every winner's first backup, then the second.
         places = (0..<winnerCount).map { index in
             Place(
