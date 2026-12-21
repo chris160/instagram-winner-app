@@ -12,6 +12,8 @@ struct ContentView: View {
     @State private var presetTexts: [Int: String] = [:]
     @State private var isConfirmingRedraw = false
     @State private var winnerToReplace: String?
+    /// Goes up with every draw, to scroll to the winners.
+    @State private var drawCount = 0
     @FocusState private var isEditing: Bool
 
     private var draw: Draw? {
@@ -31,61 +33,64 @@ struct ContentView: View {
         let presetsAreValid = !isTestMode || arePresetsValid(in: entrants)
 
         NavigationStack {
-            Form {
-                Section {
-                    Button("Φόρτωση σχολίων από Instagram", systemImage: "square.and.arrow.down") {
-                        isEditing = false
-                        isChoosingPost = true
+            ScrollViewReader { scroll in
+                Form {
+                    Section {
+                        Button("Φόρτωση σχολίων από Instagram", systemImage: "square.and.arrow.down") {
+                            isEditing = false
+                            isChoosingPost = true
+                        }
+                        TextEditor(text: $entrantsText)
+                            .frame(minHeight: 120)
+                            .focused($isEditing)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityLabel("Συμμετοχές")
+                    } header: {
+                        Text("Συμμετοχές: \(entrants.count)")
+                    } footer: {
+                        Text("Ένα username σε κάθε γραμμή. Κάθε άτομο μετράει μία φορά.")
                     }
-                    TextEditor(text: $entrantsText)
-                        .frame(minHeight: 120)
-                        .focused($isEditing)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityLabel("Συμμετοχές")
-                } header: {
-                    Text("Συμμετοχές: \(entrants.count)")
-                } footer: {
-                    Text("Ένα username σε κάθε γραμμή. Κάθε άτομο μετράει μία φορά.")
-                }
 
-                Section {
-                    Stepper("Νικητές: \(winnerCount)", value: $winnerCount, in: 1...50)
-                    Toggle("Λειτουργία δοκιμής", isOn: $isTestMode)
-                    if isTestMode {
-                        ForEach(0..<winnerCount, id: \.self) { index in
-                            LabeledContent("Θέση \(index + 1)") {
-                                TextField("Τυχαία", text: presetBinding(index))
-                                    .multilineTextAlignment(.trailing)
-                                    .focused($isEditing)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
+                    Section {
+                        Stepper("Νικητές: \(winnerCount)", value: $winnerCount, in: 1...50)
+                        Toggle("Λειτουργία δοκιμής", isOn: $isTestMode)
+                        if isTestMode {
+                            ForEach(0..<winnerCount, id: \.self) { index in
+                                LabeledContent("Θέση \(index + 1)") {
+                                    TextField("Τυχαία", text: presetBinding(index))
+                                        .multilineTextAlignment(.trailing)
+                                        .focused($isEditing)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                }
                             }
                         }
-                    }
-                    Button(isTestMode ? "Δοκιμαστική κλήρωση" : "Κλήρωση") {
-                        isEditing = false
-                        if draw == nil {
-                            runDraw(entrants)
+                    } footer: {
+                        if entrants.count < needed {
+                            Text("Χρειάζονται τουλάχιστον \(needed) συμμετοχές: κάθε νικητής έχει \(Draw.backupsPerWinner) αναπληρωτές.")
+                        } else if !presetsAreValid {
+                            Text("Κάθε username που ορίζεις πρέπει να είναι στις συμμετοχές και σε μία μόνο θέση.")
+                        } else if isTestMode {
+                            Text("Όσες θέσεις αφήσεις κενές βγαίνουν τυχαία. Τα αποτελέσματα γράφουν πάντα «ΔΟΚΙΜΗ».")
                         } else {
-                            isConfirmingRedraw = true
+                            Text("Κάθε νικητής έχει \(Draw.backupsPerWinner) αναπληρωτές.")
                         }
                     }
-                    .disabled(entrants.count < needed || !presetsAreValid)
-                } footer: {
-                    if entrants.count < needed {
-                        Text("Χρειάζονται τουλάχιστον \(needed) συμμετοχές: κάθε νικητής έχει \(Draw.backupsPerWinner) αναπληρωτές.")
-                    } else if !presetsAreValid {
-                        Text("Κάθε username που ορίζεις πρέπει να είναι στις συμμετοχές και σε μία μόνο θέση.")
-                    } else if isTestMode {
-                        Text("Όσες θέσεις αφήσεις κενές βγαίνουν τυχαία. Τα αποτελέσματα γράφουν πάντα «ΔΟΚΙΜΗ».")
-                    } else {
-                        Text("Κάθε νικητής έχει \(Draw.backupsPerWinner) αναπληρωτές.")
+
+                    Section {
+                        drawButton(entrants, isEnabled: entrants.count >= needed && presetsAreValid)
+                    }
+
+                    if let draw {
+                        results(draw)
                     }
                 }
-
-                if let draw {
-                    results(draw)
+                .scrollContentBackground(.hidden)
+                .background(Color("Canvas"))
+                .sensoryFeedback(.success, trigger: drawCount)
+                .onChange(of: drawCount) {
+                    withAnimation { scroll.scrollTo(Self.firstWinnerID, anchor: .top) }
                 }
             }
             .navigationTitle("Κλήρωση")
@@ -120,23 +125,51 @@ struct ContentView: View {
         }
     }
 
+    private static let firstWinnerID = "winner-0"
+
+    private func drawButton(_ entrants: [String], isEnabled: Bool) -> some View {
+        Button {
+            isEditing = false
+            if draw == nil {
+                runDraw(entrants)
+            } else {
+                isConfirmingRedraw = true
+            }
+        } label: {
+            Label(isTestMode ? "Δοκιμαστική κλήρωση" : "Κλήρωση", systemImage: "ticket")
+                .font(.system(.title3, design: .rounded, weight: .bold))
+                .foregroundStyle(isEnabled ? Color("OnAccent") : .secondary)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .disabled(!isEnabled)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+    }
+
     private func results(_ draw: Draw) -> some View {
         ForEach(Array(draw.places.enumerated()), id: \.offset) { index, place in
             Section(draw.isTest ? "ΔΟΚΙΜΗ: Νικητής \(index + 1)" : "Νικητής \(index + 1)") {
-                HStack {
-                    if draw.isTest {
-                        Text("ΔΟΚΙΜΗ")
-                            .font(.caption.bold())
-                            .foregroundStyle(.red)
-                    } else {
-                        Image(systemName: "trophy")
+                Ticket(number: index + 1, isTest: draw.isTest) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if draw.isTest {
+                            Text("ΔΟΚΙΜΗ")
+                                .font(.caption.bold())
+                                .foregroundStyle(.red)
+                        }
+                        profileLink(place.winner)
+                            .font(.system(.title3, design: .rounded, weight: .bold))
+                        Button("Αντικατάσταση") { winnerToReplace = place.winner }
+                            .font(.subheadline)
+                            .buttonStyle(.borderless)
+                            .disabled(place.backups.isEmpty)
                     }
-                    profileLink(place.winner)
-                    Spacer()
-                    Button("Αντικατάσταση") { winnerToReplace = place.winner }
-                        .buttonStyle(.borderless)
-                        .disabled(place.backups.isEmpty)
                 }
+                .id(index == 0 ? Self.firstWinnerID : "winner-\(index)")
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
                 ForEach(Array(place.backups.enumerated()), id: \.element) { index, backup in
                     LabeledContent("Αναπληρωτής \(index + 1)") { profileLink(backup) }
                 }
@@ -167,6 +200,7 @@ struct ContentView: View {
         } else {
             save(Draw(entrants: entrants, winnerCount: winnerCount))
         }
+        drawCount += 1
     }
 
     private func arePresetsValid(in entrants: [String]) -> Bool {

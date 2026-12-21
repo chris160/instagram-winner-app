@@ -26,6 +26,8 @@ struct PostPicker: View {
                     postsSection
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color("Canvas"))
             .disabled(isLoading)
             .overlay { if isLoading { ProgressView() } }
             .navigationTitle("Instagram")
