@@ -6,6 +6,7 @@ struct ContentView: View {
     /// Saved so that closing the app does not lose the winners.
     @AppStorage("draw") private var savedDraw = Data()
 
+    @State private var isChoosingPost = false
     @State private var isTestMode = false
     /// What was typed for each place in test mode, counted from 0.
     @State private var presetTexts: [Int: String] = [:]
@@ -32,6 +33,10 @@ struct ContentView: View {
         NavigationStack {
             Form {
                 Section {
+                    Button("Φόρτωση σχολίων από Instagram", systemImage: "square.and.arrow.down") {
+                        isEditing = false
+                        isChoosingPost = true
+                    }
                     TextEditor(text: $entrantsText)
                         .frame(minHeight: 120)
                         .focused($isEditing)
@@ -89,6 +94,9 @@ struct ContentView: View {
                     Spacer()
                     Button("Τέλος") { isEditing = false }
                 }
+            }
+            .sheet(isPresented: $isChoosingPost) {
+                PostPicker { entrantsText = $0.joined(separator: "\n") }
             }
             .alert("Νέα κλήρωση;", isPresented: $isConfirmingRedraw) {
                 Button("Νέα κλήρωση", role: .destructive) { runDraw(entrants) }
